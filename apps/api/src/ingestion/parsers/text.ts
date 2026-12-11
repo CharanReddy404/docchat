@@ -1,6 +1,6 @@
 import { ParseError, type Block, type ParsedPage, type ParseResult } from '../types.js';
 
-const PSEUDO_PAGE_CHARS = 3000; // TXT/DOCX have no pages; paginate for citations.
+export const PSEUDO_PAGE_CHARS = 3000; // TXT/DOCX have no pages; paginate for citations.
 
 function decodeUtf8(buffer: Buffer): string {
   try {
@@ -98,8 +98,9 @@ export async function parseText(buffer: Buffer, _filename?: string): Promise<Par
   return paginate(blocks);
 }
 
-/** Groups blocks into ~PSEUDO_PAGE_CHARS pages, keeping each block whole. */
-function paginate(blocks: Block[]): ParseResult {
+/** Groups blocks into ~PSEUDO_PAGE_CHARS pages, keeping each block whole.
+ * Shared by the DOCX parser, which is also paginated (Word has no page bytes). */
+export function paginate(blocks: Block[]): ParseResult {
   const pages: ParsedPage[] = [];
   let current: Block[] = [];
   let currentChars = 0;
@@ -124,7 +125,7 @@ function paginate(blocks: Block[]): ParseResult {
   return { pages, pageCount: pages.length, scannedPages: 0 };
 }
 
-function renderBlocks(blocks: Block[]): string {
+export function renderBlocks(blocks: Block[]): string {
   return blocks
     .map((b) => (b.kind === 'heading' ? `${'#'.repeat(b.level)} ${b.text}` : b.text))
     .join('\n\n');

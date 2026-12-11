@@ -83,9 +83,12 @@ maybe('ingestion end-to-end', () => {
   });
 
   it('rejects an unsupported file type cleanly', async () => {
-    const res = await agent
-      .post('/api/documents')
-      .attach('file', Buffer.from('%PDF-1.4 fake'), 'x.pdf');
+    // A real PNG (sniffed by magic bytes) is not an allowed document type.
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(64),
+    ]);
+    const res = await agent.post('/api/documents').attach('file', png, 'x.png');
     expect(res.status).toBe(415);
   });
 

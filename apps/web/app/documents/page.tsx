@@ -103,7 +103,7 @@ export default function DocumentsPage() {
             <input
               ref={fileInput}
               type="file"
-              accept=".txt,.md,.markdown"
+              accept=".txt,.md,.markdown,.pdf,.docx"
               multiple
               className="hidden"
               disabled={busy}
@@ -111,7 +111,7 @@ export default function DocumentsPage() {
             />
           </label>
         </div>
-        <p className="mt-1 text-xs text-neutral-400">TXT and Markdown supported today.</p>
+        <p className="mt-1 text-xs text-neutral-400">TXT, Markdown, PDF and Word (.docx) supported.</p>
         {error && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
         <div className="mt-6 space-y-3">

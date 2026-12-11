@@ -2,9 +2,14 @@ import { createHash } from 'node:crypto';
 import { fileTypeFromBuffer } from 'file-type';
 import { unsupportedType, badRequest } from '../lib/errors.js';
 
+const PDF_MIME = 'application/pdf';
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+export type UploadMime = 'text/plain' | 'text/markdown' | typeof PDF_MIME | typeof DOCX_MIME;
+
 export interface ValidatedUpload {
   filename: string;
-  mimeType: 'text/plain' | 'text/markdown';
+  mimeType: UploadMime;
   sha256: string;
   buffer: Buffer;
 }
@@ -25,36 +30,37 @@ function extensionOf(name: string): string {
 
 /**
  * Validates an uploaded file by sniffed bytes + extension, not the client's
- * Content-Type. TXT and Markdown are accepted now; PDF/DOCX are detected and
- * cleanly rejected until their parsers land (next step).
+ * Content-Type. Accepts TXT, Markdown, PDF and DOCX; the sniffed magic bytes
+ * must agree with the extension for the binary formats so a renamed file can't
+ * slip past the right parser.
  */
 export async function validateUpload(file?: Express.Multer.File): Promise<ValidatedUpload> {
   if (!file || file.size === 0) throw badRequest('no_file', 'No file was uploaded.');
 
   const buffer = file.buffer;
   const ext = extensionOf(file.originalname);
-  const sniff = await fileTypeFromBuffer(buffer);
+  // file-type throws on very short/odd buffers; a failed sniff just means "unknown".
+  const sniff = await fileTypeFromBuffer(buffer).catch(() => undefined);
+  const sha256 = createHash('sha256').update(buffer).digest('hex');
+  const base = { filename: file.originalname, sha256, buffer };
 
-  // PDF / DOCX are real binary types file-type recognizes — reject for now.
-  if (sniff?.mime === 'application/pdf' || ext === 'pdf') {
-    throw unsupportedType('PDF support is coming next. TXT and Markdown work today.');
+  // PDF: trust the magic bytes.
+  if (sniff?.mime === PDF_MIME || (ext === 'pdf' && buffer.subarray(0, 5).toString() === '%PDF-')) {
+    return { ...base, mimeType: PDF_MIME };
   }
-  if (
-    sniff?.mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-    ext === 'docx'
-  ) {
-    throw unsupportedType('Word (.docx) support is coming next. TXT and Markdown work today.');
+
+  // DOCX is a ZIP container; file-type reports the Office MIME when it's a real docx.
+  if (sniff?.mime === DOCX_MIME) {
+    return { ...base, mimeType: DOCX_MIME };
+  }
+  if (ext === 'docx') {
+    throw unsupportedType("This file has a .docx name but isn't a valid Word document.");
   }
 
   // Text formats: file-type returns nothing, so verify it's valid UTF-8.
-  if ((ext === 'txt' || ext === 'md' || ext === 'markdown') && isUtf8(buffer)) {
-    return {
-      filename: file.originalname,
-      mimeType: ext === 'txt' ? 'text/plain' : 'text/markdown',
-      sha256: createHash('sha256').update(buffer).digest('hex'),
-      buffer,
-    };
+  if ((ext === 'txt' || ext === 'md' || ext === 'markdown') && !sniff && isUtf8(buffer)) {
+    return { ...base, mimeType: ext === 'txt' ? 'text/plain' : 'text/markdown' };
   }
 
-  throw unsupportedType('Only .txt and .md files are supported right now.');
+  throw unsupportedType('Supported file types: .txt, .md, .pdf and .docx.');
 }

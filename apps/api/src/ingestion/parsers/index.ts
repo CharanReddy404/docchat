@@ -1,11 +1,9 @@
 import { ParseError, type ParseResult } from '../types.js';
 import { parseText } from './text.js';
+import { parseDocx } from './docx.js';
+import { parsePdf } from './pdf.js';
 
-/**
- * Routes a file to the right parser by MIME type. TXT and Markdown are supported
- * now; PDF and DOCX parsers (with table extraction) land in the next step and
- * are rejected at upload time until then.
- */
+/** Routes a file to the right parser by MIME type. */
 export async function parse(
   buffer: Buffer,
   filename: string,
@@ -15,6 +13,10 @@ export async function parse(
     case 'text/plain':
     case 'text/markdown':
       return parseText(buffer, filename);
+    case 'application/pdf':
+      return parsePdf(buffer, filename);
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+      return parseDocx(buffer, filename);
     default:
       throw new ParseError(`No parser is available for ${mimeType}.`);
   }
