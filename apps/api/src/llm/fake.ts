@@ -45,11 +45,32 @@ export class FakeProvider implements LlmProvider {
         ],
       });
     }
-    return 'NOT_FOUND';
+    // Condense request (rewrite a follow-up): return ONLY the latest question,
+    // mimicking a real model — not the whole history, which would pollute retrieval.
+    if (/standalone/i.test(req.system)) {
+      const m = /Latest question:\s*([\s\S]*?)\n\s*Standalone question:/.exec(req.user);
+      return (m ? m[1]! : req.user).trim().slice(0, 300);
+    }
+    // Answer request: ground a deterministic reply in the first source so the
+    // whole chat flow (and the citation validator) works without a real LLM.
+    return fakeAnswer(req.user);
   }
 
   async *stream(req: GenRequest): AsyncIterable<string> {
     const text = await this.generate(req);
-    yield text;
+    // Emit in a few chunks so streaming is actually exercised.
+    for (const part of text.match(/.{1,40}(\s|$)/g) ?? [text]) yield part;
   }
+}
+
+/**
+ * Build a grounded-looking answer from the first source in the prompt. Returns
+ * NOT_FOUND when no sources are present, mirroring how a real model should
+ * behave so the refusal path is exercised too.
+ */
+function fakeAnswer(userPrompt: string): string {
+  const m = /\[S1\][^\n]*\n([\s\S]*?)(?:\n\s*\n|\[S2\]|<\/sources)/.exec(userPrompt);
+  if (!m) return 'NOT_FOUND';
+  const snippet = m[1]!.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return `Based on your documents, ${snippet} [S1]`;
 }
