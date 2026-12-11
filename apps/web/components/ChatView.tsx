@@ -192,6 +192,20 @@ export function ChatView({ conversationId }: { conversationId: string }) {
     router.push(`/chat/${c.id}`);
   }
 
+  async function deleteChat(id: string) {
+    if (!window.confirm('Delete this chat and its documents? This cannot be undone.')) return;
+    await apiFetch(`/conversations/${id}`, { method: 'DELETE' }).catch(() => {});
+    const remaining = conversations.filter((c) => c.id !== id);
+    setConversations(remaining);
+    if (id === conversationId) {
+      if (remaining.length > 0) router.push(`/chat/${remaining[0]!.id}`);
+      else {
+        const c = await apiFetch<{ id: string }>('/conversations', { method: 'POST' });
+        router.push(`/chat/${c.id}`);
+      }
+    }
+  }
+
   const suggested =
     messages.length === 0
       ? documents.find((d) => d.status === 'ready' && d.suggestedQuestions?.length)
@@ -212,17 +226,28 @@ export function ChatView({ conversationId }: { conversationId: string }) {
           </button>
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
             {conversations.map((c) => (
-              <button
+              <div
                 key={c.id}
-                onClick={() => router.push(`/chat/${c.id}`)}
-                className={`block w-full truncate rounded-lg px-2.5 py-2 text-left text-sm transition ${
-                  c.id === conversationId
-                    ? 'bg-indigo-50 font-medium text-indigo-900'
-                    : 'text-neutral-600 hover:bg-neutral-100'
+                className={`group flex items-center rounded-lg transition ${
+                  c.id === conversationId ? 'bg-indigo-50' : 'hover:bg-neutral-100'
                 }`}
               >
-                {c.title}
-              </button>
+                <button
+                  onClick={() => router.push(`/chat/${c.id}`)}
+                  className={`min-w-0 flex-1 truncate px-2.5 py-2 text-left text-sm ${
+                    c.id === conversationId ? 'font-medium text-indigo-900' : 'text-neutral-600'
+                  }`}
+                >
+                  {c.title}
+                </button>
+                <button
+                  onClick={() => void deleteChat(c.id)}
+                  title="Delete chat"
+                  className="mr-1 shrink-0 rounded px-1.5 py-1 text-neutral-400 opacity-0 transition hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
+                >
+                  ✕
+                </button>
+              </div>
             ))}
           </div>
         </aside>
