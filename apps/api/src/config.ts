@@ -19,8 +19,13 @@ const schema = z
 
     LLM_PROVIDER: z.enum(['gemini', 'ollama']).default('gemini'),
     GEMINI_API_KEY: z.string().optional(),
-    GEMINI_CHAT_MODEL: z.string().default('gemini-2.5-flash'),
-    GEMINI_FAST_MODEL: z.string().default('gemini-2.5-flash-lite'),
+    // Google retired the Gemini 2.5 line for new API keys (2.5 models 404 with
+    // "no longer available to new users"), and 3.x "flash" runs a large thinking
+    // budget that can't be disabled, making it ~30s/response — too slow for chat.
+    // flash-lite is fast, grounded well enough for RAG synthesis, and available
+    // to new keys. Override per-deployment if you have access to a larger model.
+    GEMINI_CHAT_MODEL: z.string().default('gemini-3.5-flash-lite'),
+    GEMINI_FAST_MODEL: z.string().default('gemini-3.5-flash-lite'),
     GEMINI_EMBED_MODEL: z.string().default('gemini-embedding-001'),
     OLLAMA_URL: z.string().url().default('http://localhost:11434'),
     OLLAMA_CHAT_MODEL: z.string().default('qwen2.5:7b-instruct'),
