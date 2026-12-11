@@ -33,9 +33,15 @@ export class OllamaProvider implements LlmProvider {
     );
   }
 
-  async embed(texts: string[], _task: 'document' | 'query'): Promise<number[][]> {
+  async embed(texts: string[], task: 'document' | 'query'): Promise<number[][]> {
+    // nomic-embed-text is trained with task prefixes; without them query and
+    // passage vectors sit in a narrow band and barely separate relevant from
+    // irrelevant. Add the prefixes so the relevance gate actually discriminates.
+    const input = /nomic/i.test(this.embedModel)
+      ? texts.map((t) => `${task === 'query' ? 'search_query: ' : 'search_document: '}${t}`)
+      : texts;
     // Ollama's /api/embed accepts a batch via `input`.
-    const res = await this.post('/api/embed', { model: this.embedModel, input: texts });
+    const res = await this.post('/api/embed', { model: this.embedModel, input });
     const json = (await res.json()) as { embeddings?: number[][] };
     const embeddings = json.embeddings ?? [];
     if (embeddings.length !== texts.length) {

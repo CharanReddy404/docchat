@@ -10,6 +10,7 @@ import { OllamaProvider } from '../src/llm/ollama.js';
 describe('OllamaProvider (mock server)', () => {
   let server: Server;
   let url = '';
+  let lastEmbedInput: string[] = [];
 
   beforeAll(async () => {
     server = createServer((req, res) => {
@@ -19,6 +20,7 @@ describe('OllamaProvider (mock server)', () => {
         const payload = JSON.parse(body || '{}');
         if (req.url === '/api/embed') {
           const input = payload.input as string[];
+          lastEmbedInput = input;
           res.setHeader('content-type', 'application/json');
           res.end(JSON.stringify({ embeddings: input.map(() => [3, 4]) }));
         } else if (req.url === '/api/chat' && payload.stream) {
@@ -49,6 +51,14 @@ describe('OllamaProvider (mock server)', () => {
     const vecs = await p.embed(['a', 'b'], 'document');
     expect(vecs).toHaveLength(2);
     expect(vecs[0]).toEqual([0.6, 0.8]); // [3,4] normalized
+  });
+
+  it('adds nomic task prefixes so query/document vectors separate', async () => {
+    const p = new OllamaProvider(url); // default embed model is nomic-embed-text
+    await p.embed(['the notice period'], 'query');
+    expect(lastEmbedInput).toEqual(['search_query: the notice period']);
+    await p.embed(['chunk text'], 'document');
+    expect(lastEmbedInput).toEqual(['search_document: chunk text']);
   });
 
   it('non-streaming generate returns the message content', async () => {
