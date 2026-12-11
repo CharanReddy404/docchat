@@ -78,12 +78,24 @@ export async function retrieve(
          ORDER BY c.embedding <=> ${vecLiteral}::vector
          LIMIT 30
       ),
+      q AS (
+        -- websearch_to_tsquery ANDs the terms, so a natural-language question
+        -- ("skills and technologies ...") only matches a chunk containing ALL
+        -- of them. Rewrite the AND (&) operators to OR (|) for recall; ranking
+        -- still favours chunks that hit more terms, and vector + the relevance
+        -- gate keep precision.
+        SELECT nullif(
+                 replace(websearch_to_tsquery('english', ${queryText})::text, '&', '|'),
+                 ''
+               )::tsquery AS tsq
+      ),
       fts AS (
-        SELECT c.id, ts_rank_cd(c.tsv, q) AS rank,
-               row_number() OVER (ORDER BY ts_rank_cd(c.tsv, q) DESC) AS r
-          FROM chunks c JOIN active a ON c.version_id = a.vid,
-               websearch_to_tsquery('english', ${queryText}) q
-         WHERE c.user_id = ${userId}::uuid AND c.tsv @@ q
+        SELECT c.id, ts_rank_cd(c.tsv, (SELECT tsq FROM q)) AS rank,
+               row_number() OVER (ORDER BY ts_rank_cd(c.tsv, (SELECT tsq FROM q)) DESC) AS r
+          FROM chunks c JOIN active a ON c.version_id = a.vid
+         WHERE c.user_id = ${userId}::uuid
+           AND (SELECT tsq FROM q) IS NOT NULL
+           AND c.tsv @@ (SELECT tsq FROM q)
          ORDER BY rank DESC
          LIMIT 30
       ),
