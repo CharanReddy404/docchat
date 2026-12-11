@@ -1,0 +1,36 @@
+import { config } from './config.js';
+import { createApp, dbOk } from './http/app.js';
+import { prisma } from './db/prisma.js';
+import { logger } from './lib/logger.js';
+
+async function main() {
+  if (!(await dbOk())) {
+    logger.error('Database is not reachable. Did migrations run (npm run migrate && npm run db:setup)?');
+    process.exit(1);
+  }
+
+  const app = createApp();
+  const server = app.listen(config.API_PORT, () => {
+    logger.info(
+      { port: config.API_PORT, provider: config.LLM_PROVIDER, env: config.NODE_ENV },
+      'API listening',
+    );
+  });
+
+  const shutdown = (signal: string) => {
+    logger.info({ signal }, 'shutting down');
+    server.close(async () => {
+      await prisma.$disconnect();
+      process.exit(0);
+    });
+    // Force-exit if connections hang.
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+main().catch((err) => {
+  logger.error({ err }, 'fatal boot error');
+  process.exit(1);
+});

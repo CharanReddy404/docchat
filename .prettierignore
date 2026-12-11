@@ -1,0 +1,6 @@
+node_modules
+dist
+.next
+apps/api/src/generated
+apps/api/prisma/migrations
+coverage

@@ -1,0 +1,29 @@
+# deps
+node_modules/
+.npm/
+
+# build output
+dist/
+build/
+apps/web/.next/
+apps/web/out/
+*.tsbuildinfo
+
+# env / secrets — never commit real values
+.env
+.env.*
+!.env.example
+
+# prisma generated client
+apps/api/src/generated/
+**/.prisma/
+
+# logs / misc
+*.log
+npm-debug.log*
+.DS_Store
+coverage/
+
+# local data
+pgdata/
+ollama-data/

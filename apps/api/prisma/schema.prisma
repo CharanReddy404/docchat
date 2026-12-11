@@ -1,0 +1,245 @@
+// DocChat relational schema. See docs/LLD.md §4.
+//
+// Prisma owns the relational tables, names and relations. Four things it can't
+// express are added as hand-edited SQL in the migration (see
+// prisma/migrations/.../migration.sql):
+//   1. extensions: vector, citext, pgcrypto
+//   2. chunks.embedding  -> vector(768) + HNSW index   (declared Unsupported below)
+//   3. chunks.tsv        -> generated tsvector + GIN    (declared Unsupported below)
+//   4. RLS policies + SECURITY DEFINER functions (auth_*, claim_job)
+//
+// Runtime uses the non-owner app role (url); migrations use the owner (directUrl).
+
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DATABASE_OWNER_URL")
+  extensions = [vector, citext, pgcrypto]
+}
+
+enum VersionStatus {
+  queued
+  parsing
+  embedding
+  summarizing
+  ready
+  failed
+  superseded
+
+  @@map("version_status")
+}
+
+enum MessageRole {
+  user
+  assistant
+
+  @@map("message_role")
+}
+
+enum AnswerStatus {
+  answered
+  not_found
+  rejected
+  error
+  redacted
+
+  @@map("answer_status")
+}
+
+enum JobStatus {
+  pending
+  running
+  done
+  failed
+
+  @@map("job_status")
+}
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String   @unique @db.Citext
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  documents     Document[]
+  conversations Conversation[]
+
+  @@map("users")
+}
+
+model Document {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  name            String
+  nameKey         String   @map("name_key")
+  activeVersionId String?  @map("active_version_id") @db.Uuid
+  latestVersionNo Int      @default(0) @map("latest_version_no")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeVersion DocumentVersion?  @relation("ActiveVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
+  versions      DocumentVersion[] @relation("DocumentVersions")
+  chunks        Chunk[]
+
+  @@index([userId, nameKey])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  documentId    String        @map("document_id") @db.Uuid
+  versionNo     Int           @map("version_no")
+  filename      String
+  mimeType      String        @map("mime_type")
+  sizeBytes     Int           @map("size_bytes")
+  sha256        String
+  status        VersionStatus @default(queued)
+  progress      Int           @default(0) @db.SmallInt
+  error         String?
+  pageCount     Int?          @map("page_count")
+  scannedPages  Int           @default(0) @map("scanned_pages")
+  embedModel    String?       @map("embed_model")
+  summary       String?
+  suggestedQs   Json?         @map("suggested_qs")
+  injectionFlag Boolean       @default(false) @map("injection_flag")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  readyAt       DateTime?     @map("ready_at") @db.Timestamptz(6)
+
+  document     Document    @relation("DocumentVersions", fields: [documentId], references: [id], onDelete: Cascade)
+  activeFor    Document[]  @relation("ActiveVersion")
+  blob         VersionBlob?
+  pages        Page[]
+  chunks       Chunk[]
+  jobs         Job[]
+
+  @@unique([documentId, versionNo])
+  @@map("document_versions")
+}
+
+model VersionBlob {
+  versionId String @id @map("version_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
+  data      Bytes
+
+  version DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@map("version_blobs")
+}
+
+model Page {
+  versionId String @map("version_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
+  pageNo    Int    @map("page_no")
+  text      String
+
+  version DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@id([versionId, pageNo])
+  @@map("pages")
+}
+
+model Chunk {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String  @map("user_id") @db.Uuid
+  documentId String  @map("document_id") @db.Uuid
+  versionId  String  @map("version_id") @db.Uuid
+  ord        Int
+  pageStart  Int     @map("page_start")
+  pageEnd    Int     @map("page_end")
+  heading    String?
+  kind       String
+  text       String
+  charStart  Int     @map("char_start")
+  charEnd    Int     @map("char_end")
+  // Managed by raw SQL, not Prisma:
+  embedding  Unsupported("vector(768)")?
+  tsv        Unsupported("tsvector")?
+
+  document Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  version  DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, versionId])
+  @@map("chunks")
+}
+
+model Conversation {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String   @default("New chat")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@map("conversations")
+}
+
+model Message {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  role           MessageRole
+  content        String
+  status         AnswerStatus?
+  scopeDocIds    String[]      @map("scope_doc_ids") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sources      MessageSource[]
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model MessageSource {
+  messageId  String @map("message_id") @db.Uuid
+  userId     String @map("user_id") @db.Uuid
+  label      String
+  documentId String @map("document_id") @db.Uuid
+  versionNo  Int    @map("version_no")
+  docName    String @map("doc_name")
+  pageStart  Int    @map("page_start")
+  pageEnd    Int    @map("page_end")
+  snippet    String
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, label])
+  @@index([userId, documentId])
+  @@map("message_sources")
+}
+
+model Job {
+  id          BigInt    @id @default(autoincrement())
+  userId      String    @map("user_id") @db.Uuid
+  versionId   String    @map("version_id") @db.Uuid
+  status      JobStatus @default(pending)
+  attempts    Int       @default(0)
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(6)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  version DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([status, lockedUntil])
+  @@map("jobs")
+}
+
+model UsageDaily {
+  userId  String   @map("user_id") @db.Uuid
+  day     DateTime @db.Date
+  chats   Int      @default(0)
+  uploads Int      @default(0)
+
+  @@id([userId, day])
+  @@map("usage_daily")
+}

@@ -1,0 +1,69 @@
+# One-command local run:  cp .env.example .env  &&  docker compose up --build
+# Fully local/private (no cloud LLM):  LLM_PROVIDER=ollama docker compose --profile ollama up --build
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: docchat
+      POSTGRES_PASSWORD: ${DATABASE_OWNER_PASSWORD:-owner_pw_change_me}
+      POSTGRES_DB: docchat
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U docchat -d docchat']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      NODE_ENV: production
+      API_PORT: 4000
+      WEB_ORIGIN: http://localhost:3000
+      # In-container hostnames: db role for runtime, owner for migrations.
+      DATABASE_URL: postgresql://docchat_app:${DATABASE_APP_PASSWORD:-app_pw_change_me}@db:5432/docchat?schema=public
+      DATABASE_OWNER_URL: postgresql://docchat:${DATABASE_OWNER_PASSWORD:-owner_pw_change_me}@db:5432/docchat?schema=public
+      DATABASE_APP_PASSWORD: ${DATABASE_APP_PASSWORD:-app_pw_change_me}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-2.5-flash}
+      GEMINI_FAST_MODEL: ${GEMINI_FAST_MODEL:-gemini-2.5-flash-lite}
+      GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-001}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen2.5:7b-instruct}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+      EMBED_DIM: 768
+    ports:
+      - '4000:4000'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      API_URL: http://api:4000
+    ports:
+      - '3000:3000'
+    depends_on:
+      - api
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ['ollama']
+    ports:
+      - '11434:11434'
+    volumes:
+      - ollama-data:/root/.ollama
+
+volumes:
+  pgdata:
+  ollama-data:

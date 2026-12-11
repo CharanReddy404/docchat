@@ -1,0 +1,33 @@
+{
+  "name": "docchat",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Chat with your documents — grounded, cited RAG over your own files.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @docchat/shared && npm run build -w @docchat/api && npm run build -w @docchat/web",
+    "dev:api": "npm run dev -w @docchat/api",
+    "dev:web": "npm run dev -w @docchat/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test -w @docchat/api",
+    "prisma": "npm run prisma -w @docchat/api --",
+    "migrate": "npm run migrate -w @docchat/api",
+    "eval": "npm run eval -w @docchat/api"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.18.0",
+    "@typescript-eslint/parser": "^8.18.0",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2"
+  }
+}
