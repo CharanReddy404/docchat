@@ -21,3 +21,4 @@ export const unsupportedType = (msg: string) =>
   new AppError(415, 'unsupported_type', msg);
 export const rateLimited = (msg = 'Too many requests') =>
   new AppError(429, 'rate_limited', msg);
+export const budgetExceeded = (msg: string) => new AppError(429, 'budget_exceeded', msg);

@@ -2,6 +2,7 @@ import { config } from './config.js';
 import { createApp, dbOk } from './http/app.js';
 import { prisma } from './db/prisma.js';
 import { logger } from './lib/logger.js';
+import { startWorker, stopWorker } from './ingestion/worker.js';
 
 async function main() {
   if (!(await dbOk())) {
@@ -17,8 +18,12 @@ async function main() {
     );
   });
 
+  // In-process ingestion worker (job queue lives in Postgres).
+  startWorker();
+
   const shutdown = (signal: string) => {
     logger.info({ signal }, 'shutting down');
+    stopWorker();
     server.close(async () => {
       await prisma.$disconnect();
       process.exit(0);

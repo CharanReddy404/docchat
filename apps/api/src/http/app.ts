@@ -1,6 +1,7 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import multer from 'multer';
 import { ZodError } from 'zod';
 import { config } from '../config.js';
 import { AppError } from '../lib/errors.js';
@@ -8,6 +9,7 @@ import { logger } from '../lib/logger.js';
 import { prisma } from '../db/prisma.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from '../auth/routes.js';
+import { documentsRouter } from '../documents/routes.js';
 
 /** Builds the Express app. Routers are mounted here; boot lives in index.ts. */
 export function createApp(): Express {
@@ -40,6 +42,7 @@ export function createApp(): Express {
 
   app.use('/api', healthRouter);
   app.use('/api', authRouter);
+  app.use('/api', documentsRouter);
 
   // 404 for unknown API routes.
   app.use('/api', (_req, res) => {
@@ -52,6 +55,14 @@ export function createApp(): Express {
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof AppError) {
       res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      return;
+    }
+    if (err instanceof multer.MulterError) {
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? `File is too large. The limit is ${config.MAX_UPLOAD_MB} MB.`
+          : 'Upload rejected.';
+      res.status(413).json({ error: { code: 'payload_too_large', message: msg } });
       return;
     }
     if (err instanceof ZodError) {
