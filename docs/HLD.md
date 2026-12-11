@@ -25,8 +25,8 @@ Constraints from the brief: TypeScript throughout; Next.js + Tailwind frontend; 
 
 - Sign up / log in / log out / delete account (email + password).
 - Upload PDF, DOCX, TXT, MD (≤ 20 MB, ≤ 300 pages). Background ingestion with live status.
-- Document library: status, version, pages, summary, suggested questions, injection warning, upload-new-version, delete.
-- Chat: multiple conversations, follow-up questions, optional "only these documents" scope, streamed answers, inline citations that open the source passage, explicit not-found.
+- Documents live **inside a chat**: each conversation has its own documents, uploaded from the chat itself (drop-zone / "Add document"). A new chat starts empty and takes a new document; one chat can hold several. Status, version, pages, summary, suggested questions, injection warning, upload-new-version and delete all show on the chat's document bar.
+- Chat: multiple conversations, follow-up questions, streamed answers, inline citations that open the source passage, explicit not-found. Retrieval for a chat sees only that chat's own documents — never another chat's, never another user's.
 - LLM provider abstraction: **Gemini** (default, free tier) and **Ollama** (fully local, private mode).
 
 ### 2.3 Non-functional requirements
@@ -79,11 +79,11 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| **Web (Next.js, App Router, Tailwind)** | Auth pages, document library, upload with version prompt, chat UI with streaming and citation side panel. Proxies `/api/*` to the API so auth cookies stay same-origin. |
+| **Web (Next.js, App Router, Tailwind)** | Auth pages and a chat-centric UI: in-chat document upload (drop-zone, per-chat document bar, upload-new-version), streaming answers, citation side panel. Proxies `/api/*` to the API so auth cookies stay same-origin. |
 | **API (Express)** | REST + SSE endpoints, validation (zod), auth, rate limiting, per-request DB transaction with the user's identity set for RLS. |
 | **Ingestion worker** | Runs inside the API process. Claims jobs from a Postgres `jobs` table (`FOR UPDATE SKIP LOCKED` + lease), so no Redis and jobs resume after a restart. Pipeline: parse → normalize → chunk → embed → summarize → activate version. |
 | **Parsers** | PDF: pdf.js text items with coordinates → lines → table detection → page blocks. DOCX: mammoth → HTML → blocks (tables preserved). TXT/MD: direct. |
-| **Retriever** | Hybrid: pgvector cosine (semantic) + Postgres full-text (exact terms like clause numbers, SKUs, names), fused with Reciprocal Rank Fusion, filtered to the user's *active* versions. |
+| **Retriever** | Hybrid: pgvector cosine (semantic) + Postgres full-text (exact terms like clause numbers, SKUs, names), fused with Reciprocal Rank Fusion, filtered to the *active* versions of the documents **in the current conversation**. |
 | **Answerer** | Builds a grounded prompt with numbered sources, streams the model output, then validates citations before persisting. |
 | **LLM provider interface** | `embed()`, `generate()`, `stream()` — Gemini and Ollama implementations; model names configurable. |
 | **Postgres + pgvector** | Single store for users, documents, versions, page text, chunks + embeddings, conversations, messages, jobs, usage counters. One store means one transaction for deletes and version swaps. |
@@ -124,7 +124,7 @@ The file buffer lives only in memory for the duration of the upload request + jo
 - A *document* is a logical file owned by a user; it has *versions* numbered 1..n and exactly one `active_version_id`.
 - Retrieval joins chunks only to the active version, so in-flight or old versions are invisible to chat.
 - When a new version finishes indexing, one transaction switches `active_version_id` and deletes the previous version's pages and chunks. If the new version fails, the old one stays active and the user sees the error.
-- Detection: filename normalization (`Lease_v2 (1).pdf` ≈ `lease.pdf`) proposes a match; the user confirms. Each document also has an explicit "Upload new version" action. Identical content (same sha256) is rejected as a no-op.
+- Versioning is explicit: each document on the chat's document bar has an "Upload new version" (↻) action that supersedes the old version atomically. A plain upload always adds a *new* document to the chat. Identical content (same sha256) re-uploaded as a version is rejected as a no-op. (`resolveDocument`, scoped to the conversation, still exists for same-name detection.)
 
 ### 4.3 Chat (R1, R5)
 
@@ -134,13 +134,13 @@ sequenceDiagram
   participant A as API
   participant DB as Postgres
   participant L as LLM
-  B->>A: POST /conversations/:id/messages {text, documentIds?}
+  B->>A: POST /conversations/:id/messages {text}
   A->>A: rate-limit + daily budget check
   opt has prior turns
     A->>L: condense follow-up into standalone question (small model)
   end
   A->>L: embed query
-  A->>DB: hybrid search (vector ∪ FTS, RRF) scoped to user + active versions
+  A->>DB: hybrid search (vector ∪ FTS, RRF) scoped to user + conversation + active versions
   alt evidence below threshold
     A-->>B: SSE final {status: not_found}
   else
@@ -170,11 +170,12 @@ Grounding rules:
 ```mermaid
 erDiagram
   users ||--o{ documents : owns
+  users ||--o{ conversations : owns
+  conversations ||--o{ documents : contains
   documents ||--o{ document_versions : has
   documents |o--|| document_versions : "active_version"
   document_versions ||--o{ pages : has
   document_versions ||--o{ chunks : has
-  users ||--o{ conversations : owns
   conversations ||--o{ messages : has
   messages ||--o{ message_sources : cites
   document_versions ||--o{ jobs : processed_by
@@ -236,6 +237,6 @@ Migrations run on API start. Secrets only via environment (`.env.example` commit
 1. Repo, monorepo tooling, Docker Compose, DB schema + RLS, auth. 
 2. Ingestion: parsers (PDF tables), chunker, embeddings, job worker, versioning. 
 3. Retrieval + grounded answering + citation validation + SSE. 
-4. Frontend: auth, library, upload/version flow, chat with citations. 
+4. Frontend: auth, chat with in-chat upload/version flow and citations. 
 5. Delete/redaction, budgets, injection flagging, summaries. 
 6. Eval script, tests (RLS isolation, chunker, validator), deploy, README, demo video.

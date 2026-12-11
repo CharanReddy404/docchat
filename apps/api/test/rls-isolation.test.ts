@@ -20,11 +20,14 @@ maybe('RLS tenant isolation', () => {
     userA = await createUser(`a_${Date.now()}@test.local`);
     userB = await createUser(`b_${Date.now()}@test.local`);
 
-    // User A owns a document.
+    // User A owns a chat with a document in it.
     docA = await withUser(userA, async (tx) => {
+      const convo = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO conversations (user_id) VALUES (${userA}::uuid) RETURNING id
+      `;
       const rows = await tx.$queryRaw<{ id: string }[]>`
-        INSERT INTO documents (user_id, name, name_key)
-        VALUES (${userA}::uuid, 'secret.pdf', 'secret')
+        INSERT INTO documents (user_id, conversation_id, name, name_key)
+        VALUES (${userA}::uuid, ${convo[0]!.id}::uuid, 'secret.pdf', 'secret')
         RETURNING id
       `;
       return rows[0]!.id;

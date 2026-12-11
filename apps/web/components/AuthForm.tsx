@@ -41,7 +41,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
-      router.replace('/documents');
+      router.replace('/chat');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong.');
       setBusy(false);

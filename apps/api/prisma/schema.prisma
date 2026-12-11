@@ -76,6 +76,7 @@ model User {
 model Document {
   id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId          String   @map("user_id") @db.Uuid
+  conversationId  String   @map("conversation_id") @db.Uuid
   name            String
   nameKey         String   @map("name_key")
   activeVersionId String?  @map("active_version_id") @db.Uuid
@@ -84,11 +85,13 @@ model Document {
   updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   activeVersion DocumentVersion?  @relation("ActiveVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
   versions      DocumentVersion[] @relation("DocumentVersions")
   chunks        Chunk[]
 
   @@index([userId, nameKey])
+  @@index([conversationId])
   @@map("documents")
 }
 
@@ -177,8 +180,9 @@ model Conversation {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages Message[]
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  Message[]
+  documents Document[]
 
   @@map("conversations")
 }

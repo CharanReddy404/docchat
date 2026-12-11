@@ -1,4 +1,4 @@
-import { Prisma, withUser } from '../db/prisma.js';
+import { withUser } from '../db/prisma.js';
 import { config } from '../config.js';
 import { getProvider } from '../llm/index.js';
 
@@ -42,23 +42,19 @@ type Row = {
 };
 
 /**
- * Hybrid retrieval over the user's ACTIVE document versions only (so old/in-flight
- * versions are invisible): vector similarity ∪ full-text, fused with Reciprocal
- * Rank Fusion. Scoped by user_id AND enforced by RLS. See docs/LLD.md §7.1.
+ * Hybrid retrieval over a single conversation's ACTIVE document versions only
+ * (so old/in-flight versions, and every other chat's documents, are invisible):
+ * vector similarity ∪ full-text, fused with Reciprocal Rank Fusion. Scoped by
+ * user_id AND conversation_id, AND enforced by RLS. See docs/LLD.md §7.1.
  */
 export async function retrieve(
   userId: string,
+  conversationId: string,
   queryText: string,
-  documentIds: string[] | null,
 ): Promise<RetrievalResult> {
   const provider = getProvider();
   const [qvec] = await provider.embed([queryText], 'query');
   const vecLiteral = `[${qvec!.join(',')}]`;
-
-  const docFilter =
-    documentIds && documentIds.length
-      ? Prisma.sql`AND d.id = ANY(${documentIds}::uuid[])`
-      : Prisma.empty;
 
   const rows = await withUser(userId, async (tx) => {
     // Widen the HNSW search so the active-version filter still finds enough.
@@ -67,8 +63,9 @@ export async function retrieve(
       WITH active AS (
         SELECT d.id AS doc_id, d.active_version_id AS vid, d.name AS doc_name
           FROM documents d
-         WHERE d.user_id = ${userId}::uuid AND d.active_version_id IS NOT NULL
-         ${docFilter}
+         WHERE d.user_id = ${userId}::uuid
+           AND d.conversation_id = ${conversationId}::uuid
+           AND d.active_version_id IS NOT NULL
       ),
       vec AS (
         SELECT c.id, 1 - (c.embedding <=> ${vecLiteral}::vector) AS sim,

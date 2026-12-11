@@ -69,7 +69,7 @@ export async function preflight(
         conversationId,
         role: 'user',
         content: input.text,
-        scopeDocIds: input.documentIds ?? [],
+        scopeDocIds: [],
       },
     });
 
@@ -116,7 +116,7 @@ export async function runAnswer(
     }
   }
 
-  const retrieval = await retrieve(userId, query, input.documentIds ?? null);
+  const retrieval = await retrieve(userId, conversationId, query);
   const sources = labelSources(retrieval.candidates);
   const sourceRefs = sources.map(toSourceRef);
 

@@ -39,10 +39,10 @@ npm workspaces monorepo (plain npm so evaluators need nothing extra).
 │   └── web/                      # Next.js 15 App Router + Tailwind
 │       ├── app/
 │       │   ├── (auth)/login, signup
-│       │   ├── (app)/documents, chat/[id]
+│       │   ├── chat/, chat/[id]
 │       │   └── layout.tsx
-│       ├── components/           # UploadDropzone, VersionPrompt, DocumentRow,
-│       │                         # ChatThread, Message, CitationChip, SourcePanel
+│       ├── components/           # ChatView (thread + in-chat DocBar/DocChip +
+│       │                         # EmptyDropzone + SourcePanel), Nav, AuthForm
 │       ├── lib/api.ts, lib/sse.ts
 │       ├── next.config.ts        # rewrites /api/* → API_URL
 │       └── Dockerfile
@@ -125,6 +125,7 @@ CREATE TABLE users (
 CREATE TABLE documents (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id           uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  conversation_id   uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, -- a document belongs to one chat
   name              text NOT NULL,              -- display name (latest filename)
   name_key          text NOT NULL,              -- normalized for version matching (§6.1)
   active_version_id uuid,                       -- FK added below (circular)
@@ -133,6 +134,11 @@ CREATE TABLE documents (
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX ON documents (user_id, name_key);
+CREATE INDEX ON documents (conversation_id);
+-- Documents are scoped to a conversation: retrieval filters on conversation_id,
+-- and deleting a chat cascade-deletes its documents (and their versions, chunks,
+-- pages, blobs, jobs). conversations is declared below; this table is created
+-- after it in the migration.
 
 CREATE TYPE version_status AS ENUM
   ('queued','parsing','embedding','summarizing','ready','failed','superseded');
@@ -397,7 +403,7 @@ collapse spaces → trim
 "Lease_Agreement_v2 (1).pdf" → "lease agreement"
 ```
 
-`POST /documents/resolve {filename}` returns the user's document with the same `name_key` (most recently updated if several), or null.
+`POST /conversations/:cid/documents/resolve {filename}` returns the document **in that conversation** with the same `name_key` (most recently updated if several), or null.
 
 ### 6.2 Activation transaction
 
@@ -548,7 +554,9 @@ type GenRequest = { system: string; user: string; model: 'chat' | 'fast';
 
 ## 8. Deletion
 
-### 8.1 `DELETE /api/documents/:id`
+### 8.1 `DELETE /api/conversations/:cid/documents/:id`
+
+Deleting one document from a chat redacts the answers in it that cited the document, then hard-deletes the document (cascade). Deleting the whole chat (`DELETE /api/conversations/:id`) cascade-deletes its documents the same way at the database level.
 
 ```sql
 BEGIN;  -- withUser
@@ -579,19 +587,19 @@ All JSON; errors are `{ error: { code, message } }`. Auth via `session` cookie. 
 | `POST /auth/logout` | — | 204 |
 | `GET /me` | — | `{ user, usage: { chatsToday, chatLimit, uploadsToday, uploadLimit }, provider: { name, privacyNote } }` |
 | `DELETE /me` | `{ password }` | 204 |
-| `GET /documents` | — | `{ documents: DocumentDTO[] }` |
-| `POST /documents/resolve` | `{ filename }` | `{ match: { id, name, versionNo } \| null }` |
-| `POST /documents` | multipart `file` | 202 `{ documentId, versionId, versionNo }` |
-| `POST /documents/:id/versions` | multipart `file` | 202 same; 409 `identical_version` |
-| `GET /documents/:id` | — | `DocumentDTO & { versions: VersionMeta[] }` |
+| `GET /conversations/:cid/documents` | — | `{ documents: DocumentDTO[] }` (this chat's documents) |
+| `POST /conversations/:cid/documents/resolve` | `{ filename }` | `{ match: { id, name, versionNo } \| null }` (same-name match within the chat) |
+| `POST /conversations/:cid/documents` | multipart `file` | 202 `{ documentId, versionId, versionNo }` |
+| `POST /conversations/:cid/documents/:id/versions` | multipart `file` | 202 same; 409 `identical_version` |
+| `DELETE /conversations/:cid/documents/:id` | — | 204 |
+| `GET /documents/:id` | — | `DocumentDTO` (single document, user-scoped) |
 | `GET /documents/:id/pages/:pageNo` | — | `{ pageNo, text }` (active version only) |
-| `DELETE /documents/:id` | — | 204 |
 | `GET /conversations` | — | `{ conversations: { id, title, updatedAt }[] }` |
 | `POST /conversations` | — | 201 `{ id }` |
 | `GET /conversations/:id` | — | `{ id, title, messages: MessageDTO[] }` |
 | `PATCH /conversations/:id` | `{ title }` | 200 |
 | `DELETE /conversations/:id` | — | 204 |
-| `POST /conversations/:id/messages` | `{ text (≤ 2000), documentIds?: uuid[] }` | SSE (§7.5) |
+| `POST /conversations/:id/messages` | `{ text (≤ 2000) }` | SSE (§7.5) — retrieval is scoped to this conversation's documents |
 | `GET /healthz` | — | `{ ok, db }` |
 
 ```ts
@@ -620,8 +628,7 @@ Conversation titles: first user question truncated to 60 chars (no LLM call).
 | Route | Contents |
 |---|---|
 | `/signup`, `/login` | Forms, zod validation, server errors inline. |
-| `/documents` | Dropzone (multi-file). For each file: `resolve` → if match, **VersionPrompt** modal ("New version of *lease.pdf* (v2)?" Replace / Keep as separate document). Rows show status + progress bar (poll `GET /documents` every 2 s while any doc is processing), page count, scanned warning, injection badge, summary expander with suggested questions (click → new chat pre-filled), "Upload new version", delete (confirm dialog stating it also removes answers that cited it). |
-| `/chat/[id]` | Sidebar: conversations. Header: document scope picker ("All documents" / selected). Thread: user + assistant messages; streamed text; on `final`, replace content; citation chips `[lease.pdf p.4]`. **SourcePanel** (right drawer): snippet, doc/version/page, "Open page" → fetch page text, highlight chunk range. Status styles: not_found (neutral info), rejected (amber, shows unverified candidate sources), redacted (grey). |
+| `/chat/[id]` | Sidebar: conversations + "New chat". Main: **document bar** (one chip per document — status dot, version, injection badge, ↻ upload-new-version, ✕ delete; "+ Add document"); when the chat has no document, a full-pane **drop-zone** (drag-drop / click) and the message box is disabled until a document is `ready`. Status polled via `GET /conversations/:cid/documents` every 2 s while any document (or new version) is processing. Thread: user + assistant messages; streamed text; on `final`, replace content; citation chips `[lease.pdf p.4]`. Suggested questions from a ready document show on the empty thread. **SourcePanel** (right drawer): snippet, doc/version/page, "Open page" → fetch page text, highlight chunk range. Status styles: not_found (neutral info), rejected (amber, shows unverified candidate sources), redacted (grey). There is no separate `/documents` library page — documents live in their chat. |
 | Global | Provider privacy note in footer/settings (e.g. "Using Gemini free tier — Google may use content to improve its products. Use local mode for private documents."). Account page with delete account. |
 
 Markdown rendering: `react-markdown` with `skipHtml`, `disallowedElements={['img','a']}` / `unwrapDisallowed`; citation markers rendered as chips via a small remark plugin.

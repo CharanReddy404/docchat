@@ -6,8 +6,8 @@ export default function Home() {
       <div>
         <h1 className="text-4xl font-semibold tracking-tight">DocChat</h1>
         <p className="mt-3 text-lg text-neutral-600">
-          Upload your documents and ask questions in plain language. Every answer is grounded
-          in your files and shows where it came from — or says it doesn&apos;t know.
+          Start a chat, drop in a document, and ask questions in plain language. Every answer is
+          grounded in that document and shows where it came from — or says it doesn&apos;t know.
         </p>
       </div>
       <div className="flex gap-3">
@@ -24,9 +24,6 @@ export default function Home() {
           Log in
         </Link>
       </div>
-      <p className="text-xs text-neutral-400">
-        Scaffold in progress — auth, upload and chat land in the next steps.
-      </p>
     </main>
   );
 }

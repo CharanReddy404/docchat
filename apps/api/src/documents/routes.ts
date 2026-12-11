@@ -18,29 +18,48 @@ const idParam = z.string().uuid();
 export const documentsRouter = Router();
 documentsRouter.use(requireAuth);
 
-documentsRouter.post('/documents/resolve', async (req, res) => {
+// --- Documents live inside a conversation (one chat, its own documents) ---
+
+documentsRouter.get('/conversations/:cid/documents', async (req, res) => {
+  const cid = idParam.parse(req.params.cid);
+  res.json({ documents: await docs.listDocuments(userId(req), cid) });
+});
+
+documentsRouter.post('/conversations/:cid/documents/resolve', async (req, res) => {
+  const cid = idParam.parse(req.params.cid);
   const { filename } = resolveInput.parse(req.body);
-  res.json(await docs.resolveDocument(userId(req), filename));
+  res.json(await docs.resolveDocument(userId(req), cid, filename));
 });
 
-documentsRouter.post('/documents', upload.single('file'), async (req, res) => {
+documentsRouter.post('/conversations/:cid/documents', upload.single('file'), async (req, res) => {
+  const cid = idParam.parse(req.params.cid);
   const file = await validateUpload(req.file);
-  const created = await docs.createDocument(userId(req), file);
+  const created = await docs.createDocument(userId(req), cid, file);
   notifyNewJob();
   res.status(202).json(created);
 });
 
-documentsRouter.post('/documents/:id/versions', upload.single('file'), async (req, res) => {
+documentsRouter.post(
+  '/conversations/:cid/documents/:id/versions',
+  upload.single('file'),
+  async (req, res) => {
+    idParam.parse(req.params.cid);
+    const id = idParam.parse(req.params.id);
+    const file = await validateUpload(req.file);
+    const created = await docs.addVersion(userId(req), id, file);
+    notifyNewJob();
+    res.status(202).json(created);
+  },
+);
+
+documentsRouter.delete('/conversations/:cid/documents/:id', async (req, res) => {
+  idParam.parse(req.params.cid);
   const id = idParam.parse(req.params.id);
-  const file = await validateUpload(req.file);
-  const created = await docs.addVersion(userId(req), id, file);
-  notifyNewJob();
-  res.status(202).json(created);
+  await docs.deleteDocument(userId(req), id);
+  res.sendStatus(204);
 });
 
-documentsRouter.get('/documents', async (req, res) => {
-  res.json({ documents: await docs.listDocuments(userId(req)) });
-});
+// --- Read a single document, or a page's text for the in-chat source panel ---
 
 documentsRouter.get('/documents/:id', async (req, res) => {
   const id = idParam.parse(req.params.id);
@@ -51,10 +70,4 @@ documentsRouter.get('/documents/:id/pages/:pageNo', async (req, res) => {
   const id = idParam.parse(req.params.id);
   const pageNo = z.coerce.number().int().positive().parse(req.params.pageNo);
   res.json(await docs.getPage(userId(req), id, pageNo));
-});
-
-documentsRouter.delete('/documents/:id', async (req, res) => {
-  const id = idParam.parse(req.params.id);
-  await docs.deleteDocument(userId(req), id);
-  res.sendStatus(204);
 });

@@ -29,15 +29,20 @@ export interface CreatedVersion {
   versionNo: number;
 }
 
-/** Find an existing document whose normalized name matches this filename. */
+/**
+ * Find a document in THIS conversation whose normalized name matches the
+ * filename — the signal that an upload should become a new version (R3) rather
+ * than a second document.
+ */
 export async function resolveDocument(
   userId: string,
+  conversationId: string,
   filename: string,
 ): Promise<ResolveResult> {
   const nameKey = normalizeNameKey(filename);
   return withUser(userId, async (tx) => {
     const doc = await tx.document.findFirst({
-      where: { nameKey },
+      where: { conversationId, nameKey },
       orderBy: { updatedAt: 'desc' },
     });
     return {
@@ -46,16 +51,20 @@ export async function resolveDocument(
   });
 }
 
-/** Create a brand-new document with version 1 queued for ingestion. */
+/** Create a brand-new document in a conversation, version 1 queued for ingestion. */
 export async function createDocument(
   userId: string,
+  conversationId: string,
   file: ValidatedUpload,
 ): Promise<CreatedVersion> {
   return withUser(userId, async (tx) => {
+    const convo = await tx.conversation.findUnique({ where: { id: conversationId } });
+    if (!convo) throw notFound('Conversation not found.');
     await consumeUploadBudget(tx, userId);
     const doc = await tx.document.create({
       data: {
         userId,
+        conversationId,
         name: file.filename,
         nameKey: normalizeNameKey(file.filename),
         latestVersionNo: 1,
@@ -161,10 +170,15 @@ function toDTO(
   };
 }
 
-export async function listDocuments(userId: string): Promise<DocumentDTO[]> {
+/** List the documents uploaded into one conversation. */
+export async function listDocuments(
+  userId: string,
+  conversationId: string,
+): Promise<DocumentDTO[]> {
   return withUser(userId, async (tx) => {
     const docs = await tx.document.findMany({
-      orderBy: { updatedAt: 'desc' },
+      where: { conversationId },
+      orderBy: { createdAt: 'asc' },
       include: { versions: { orderBy: { versionNo: 'asc' } } },
     });
     return docs.filter((d) => d.versions.length > 0).map((d) => toDTO(d, d.versions as VersionRow[]));

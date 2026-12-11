@@ -11,7 +11,6 @@ export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
 
 export const sendMessageInput = z.object({
   text: z.string().trim().min(1).max(2000),
-  documentIds: z.array(z.string().uuid()).max(50).optional(),
 });
 export type SendMessageInput = z.infer<typeof sendMessageInput>;
 

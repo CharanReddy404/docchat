@@ -26,11 +26,8 @@ async function ask(
   agent: ReturnType<typeof request.agent>,
   conversationId: string,
   text: string,
-  documentIds?: string[],
 ): Promise<ChatSSEEvent[]> {
-  const res = await agent
-    .post(`/api/conversations/${conversationId}/messages`)
-    .send({ text, documentIds });
+  const res = await agent.post(`/api/conversations/${conversationId}/messages`).send({ text });
   return parseSse(res.text);
 }
 
@@ -49,15 +46,17 @@ maybe('chat (retrieval + grounded answer)', () => {
     await prisma.$disconnect();
   });
 
-  it('sets up a user with a document', async () => {
+  it('sets up a chat with a document', async () => {
     await agentA.post('/api/auth/signup').send({ email: emailA, password });
+    const conv = await agentA.post('/api/conversations');
+    conversationId = conv.body.id;
     const content =
       '# Notice Period\n\nThe notice period is 60 days for all full-time staff.\n\n' +
       '# Leave\n\nEmployees receive 20 days of paid leave per year.\n';
-    await agentA.post('/api/documents').attach('file', Buffer.from(content), 'policy.txt');
+    await agentA
+      .post(`/api/conversations/${conversationId}/documents`)
+      .attach('file', Buffer.from(content), 'policy.txt');
     await drainJobs();
-    const conv = await agentA.post('/api/conversations');
-    conversationId = conv.body.id;
   });
 
   it('answers a grounded question with a citation and persists it', async () => {
@@ -86,6 +85,16 @@ maybe('chat (retrieval + grounded answer)', () => {
     const final = events.find((e) => e.type === 'final');
     expect(final && final.type === 'final' && final.status).toBe('not_found');
     expect(final && final.type === 'final' && final.citations.length).toBe(0);
+  });
+
+  it('scopes documents to their chat: a new chat sees none of them', async () => {
+    // Same user, different conversation with no document of its own.
+    const conv2 = await agentA.post('/api/conversations');
+    const events = await ask(agentA, conv2.body.id, 'What is the notice period?');
+    const meta = events.find((e) => e.type === 'meta');
+    const final = events.find((e) => e.type === 'final');
+    expect(meta && meta.type === 'meta' && meta.sources.length).toBe(0);
+    expect(final && final.type === 'final' && final.status).toBe('not_found');
   });
 
   it("never retrieves another user's documents (RLS)", async () => {

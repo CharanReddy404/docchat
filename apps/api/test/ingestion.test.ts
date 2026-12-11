@@ -17,6 +17,7 @@ maybe('ingestion end-to-end', () => {
   const agent = request.agent(app);
   const email = `ingest_${Date.now()}@test.local`;
   const password = 'correct horse battery staple';
+  let conversationId = '';
   let documentId = '';
 
   afterAll(async () => {
@@ -24,9 +25,12 @@ maybe('ingestion end-to-end', () => {
     await prisma.$disconnect();
   });
 
-  it('signs up', async () => {
+  it('signs up and starts a chat', async () => {
     const res = await agent.post('/api/auth/signup').send({ email, password });
     expect(res.status).toBe(201);
+    const conv = await agent.post('/api/conversations');
+    expect(conv.status).toBe(201);
+    conversationId = conv.body.id;
   });
 
   it('uploads a TXT and ingests it to ready with chunks', async () => {
@@ -34,7 +38,7 @@ maybe('ingestion end-to-end', () => {
       '# Leave Policy\n\nEmployees receive 20 days of paid leave per year.\n\n' +
       '# Notice Period\n\nThe notice period is 60 days for all full-time staff.\n';
     const up = await agent
-      .post('/api/documents')
+      .post(`/api/conversations/${conversationId}/documents`)
       .attach('file', Buffer.from(content), 'policy.txt');
     expect(up.status).toBe(202);
     documentId = up.body.documentId;
@@ -55,7 +59,7 @@ maybe('ingestion end-to-end', () => {
   it('a second version replaces the first (no old chunks remain)', async () => {
     const v2 = '# Leave Policy\n\nEmployees now receive 25 days of paid leave per year.\n';
     const up = await agent
-      .post(`/api/documents/${documentId}/versions`)
+      .post(`/api/conversations/${conversationId}/documents/${documentId}/versions`)
       .attach('file', Buffer.from(v2), 'policy.txt');
     expect(up.status).toBe(202);
 
@@ -88,12 +92,14 @@ maybe('ingestion end-to-end', () => {
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
       Buffer.alloc(64),
     ]);
-    const res = await agent.post('/api/documents').attach('file', png, 'x.png');
+    const res = await agent
+      .post(`/api/conversations/${conversationId}/documents`)
+      .attach('file', png, 'x.png');
     expect(res.status).toBe(415);
   });
 
   it('deletes the document (chunks gone)', async () => {
-    const del = await agent.delete(`/api/documents/${documentId}`);
+    const del = await agent.delete(`/api/conversations/${conversationId}/documents/${documentId}`);
     expect(del.status).toBe(204);
     const uid = await userIdOf(email);
     const remaining = await withUser(uid, (tx) =>
