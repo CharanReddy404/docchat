@@ -6,7 +6,8 @@ your files, cited to the exact source page, and refused when the documents don't
 answer. Each chat has its own documents — **new chat, new document(s)** — and nobody else can
 ever see your files or anything derived from them.
 
-> **Live demo:** _<!-- DEPLOY_URL -->_ (see [Deployment](#deployment)).
+> **Live demo:** **https://docchat-gamma.vercel.app** (see [Deployment](#deployment)).
+> It's on free tiers, so the first request after idle can take ~50s while the API cold-starts — then it's quick.
 > Full design, decisions and trade-offs: [`docs/HLD.md`](docs/HLD.md), [`docs/LLD.md`](docs/LLD.md).
 > Working agreement for the AI pair-programmer: [`CLAUDE.md`](CLAUDE.md).
 
@@ -164,6 +165,13 @@ follow-up, not just a related one — is recorded so it isn't repeated.
 ---
 
 ## Deployment
+
+**The live demo** runs on free tiers: **Neon** (Postgres + pgvector), **Render** (the API
+container, from `apps/api/Dockerfile`), and **Vercel** (the Next.js web). The browser only ever
+talks to the Vercel origin; Next.js rewrites `/api/*` to the Render API (`API_URL`), so the auth
+cookie stays first-party and there's no CORS. On managed Postgres the API connects as the single
+database owner and relies on `FORCE ROW LEVEL SECURITY` for tenant isolation (see
+`setup-roles.ts`).
 
 The app is three pieces behind one origin, and runs on free tiers or fully local:
 
