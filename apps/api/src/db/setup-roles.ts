@@ -12,12 +12,37 @@ import { PrismaClient } from '../generated/prisma/index.js';
 
 const APP_ROLE = 'docchat_app';
 
+/** Extract the username from a Postgres URL, or '' if it can't be parsed. */
+function urlUser(url: string | undefined): string {
+  if (!url) return '';
+  try {
+    return decodeURIComponent(new URL(url).username);
+  } catch {
+    return '';
+  }
+}
+
 async function main() {
   const ownerUrl = process.env.DATABASE_OWNER_URL;
-  const appPassword = process.env.DATABASE_APP_PASSWORD;
-  if (!ownerUrl || !appPassword) {
-    throw new Error('DATABASE_OWNER_URL and DATABASE_APP_PASSWORD are required');
+  if (!ownerUrl) throw new Error('DATABASE_OWNER_URL is required');
+
+  // Managed Postgres (Neon, Render, Supabase, …) often gives a single role that
+  // owns the database and may not be allowed to CREATE ROLE. When the runtime
+  // (DATABASE_URL) and migration (DATABASE_OWNER_URL) connect as the SAME user,
+  // there is no separate app role to make — and because every tenant table uses
+  // FORCE ROW LEVEL SECURITY, RLS still applies to that owner, so per-user
+  // isolation holds. Skip cleanly in that case.
+  if (urlUser(process.env.DATABASE_URL) === urlUser(ownerUrl)) {
+    // eslint-disable-next-line no-console
+    console.log(
+      '[setup-roles] runtime and owner use the same role (managed Postgres); ' +
+        'skipping app-role creation. RLS is FORCEd, so tenant isolation still holds.',
+    );
+    return;
   }
+
+  const appPassword = process.env.DATABASE_APP_PASSWORD;
+  if (!appPassword) throw new Error('DATABASE_APP_PASSWORD is required to create the app role');
   // Passwords go into DO-block string literals; double any single quotes.
   const pw = appPassword.replace(/'/g, "''");
 

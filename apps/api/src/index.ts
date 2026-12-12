@@ -11,11 +11,11 @@ async function main() {
   }
 
   const app = createApp();
-  const server = app.listen(config.API_PORT, () => {
-    logger.info(
-      { port: config.API_PORT, provider: config.LLM_PROVIDER, env: config.NODE_ENV },
-      'API listening',
-    );
+  // Hosts like Render/Heroku inject the port to bind on via $PORT; fall back to
+  // the configured API_PORT (local/Docker).
+  const port = process.env.PORT ? Number(process.env.PORT) : config.API_PORT;
+  const server = app.listen(port, () => {
+    logger.info({ port, provider: config.LLM_PROVIDER, env: config.NODE_ENV }, 'API listening');
   });
 
   // In-process ingestion worker (job queue lives in Postgres).
