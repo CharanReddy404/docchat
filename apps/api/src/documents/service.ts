@@ -185,17 +185,6 @@ export async function listDocuments(
   });
 }
 
-export async function getDocument(userId: string, id: string): Promise<DocumentDTO> {
-  return withUser(userId, async (tx) => {
-    const doc = await tx.document.findUnique({
-      where: { id },
-      include: { versions: { orderBy: { versionNo: 'asc' } } },
-    });
-    if (!doc || doc.versions.length === 0) throw notFound('Document not found.');
-    return toDTO(doc, doc.versions as VersionRow[]);
-  });
-}
-
 export async function getPage(
   userId: string,
   id: string,

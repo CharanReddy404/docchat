@@ -60,6 +60,31 @@ maybe('auth endpoints', () => {
     expect(res.status).toBe(401);
   });
 
+  it('change password: wrong current 401, then old fails and new works', async () => {
+    const pwEmail = `pw_${Date.now()}@test.local`;
+    const newPassword = 'a brand new long passphrase';
+    const agent = request.agent(app);
+    await agent.post('/api/auth/signup').send({ email: pwEmail, password });
+
+    const bad = await agent
+      .patch('/api/me/password')
+      .send({ currentPassword: 'wrong', newPassword });
+    expect(bad.status).toBe(401);
+
+    const ok = await agent
+      .patch('/api/me/password')
+      .send({ currentPassword: password, newPassword });
+    expect(ok.status).toBe(204);
+
+    const oldLogin = await request(app).post('/api/auth/login').send({ email: pwEmail, password });
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: pwEmail, password: newPassword });
+    expect(newLogin.status).toBe(200);
+  });
+
   it('full session: login → /me → delete account → /me 401', async () => {
     const agent = request.agent(app);
 

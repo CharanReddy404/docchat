@@ -162,7 +162,7 @@ Grounding rules:
 ### 4.4 Delete (R6)
 
 - `DELETE /documents/:id` → one transaction: delete document (cascades to versions, pages, chunks, embeddings, summary, pending jobs); redact assistant messages that cited it (`content` replaced by a "source deleted" notice, sources removed).
-- `DELETE /me` → deletes the user and everything they own via cascade.
+- `DELETE /me` → deletes the user and everything they own via cascade. Exposed in the UI via the account menu (with password confirmation), alongside `PATCH /me/password` for changing the password.
 - Honest caveat for the README: Postgres removes rows logically immediately; physical space is reclaimed by vacuum, and the managed DB provider's point-in-time-restore history retains data for its retention window. The free LLM tier may also retain prompts (see §7).
 
 ## 5. Data model (overview)

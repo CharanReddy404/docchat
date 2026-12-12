@@ -3,6 +3,7 @@ import { prisma, withUser, Prisma } from '../db/prisma.js';
 import { config } from '../config.js';
 import { conflict, unauthorized } from '../lib/errors.js';
 import { hashPassword, verifyPassword, verifyAgainstDummy } from './password.js';
+import { badRequest } from '../lib/errors.js';
 
 function toUserDTO(u: { id: string; email: string; createdAt: Date }): UserDTO {
   return { id: u.id, email: u.email, createdAt: u.createdAt.toISOString() };
@@ -91,6 +92,26 @@ export async function getMe(id: string): Promise<MeDTO> {
       },
       provider: { name: config.LLM_PROVIDER, privacyNote: PROVIDER_NOTE[config.LLM_PROVIDER] },
     };
+  });
+}
+
+/**
+ * Change the password. Verifies the current password first, then stores a fresh
+ * hash. Runs as the user, so RLS permits updating only their own row.
+ */
+export async function changePassword(
+  id: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await withUser(id, async (tx) => {
+    const user = await tx.user.findUniqueOrThrow({ where: { id } });
+    const ok = await verifyPassword(user.passwordHash, currentPassword);
+    if (!ok) throw unauthorized('Current password is incorrect.');
+    if (await verifyPassword(user.passwordHash, newPassword)) {
+      throw badRequest('same_password', 'New password must be different.');
+    }
+    await tx.user.update({ where: { id }, data: { passwordHash: await hashPassword(newPassword) } });
   });
 }
 

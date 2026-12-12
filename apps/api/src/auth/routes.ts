@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { signupInput, loginInput, deleteAccountInput } from '@docchat/shared';
+import { signupInput, loginInput, deleteAccountInput, changePasswordInput } from '@docchat/shared';
 import * as auth from './service.js';
 import { SESSION_COOKIE, signSession, sessionCookieOptions } from './jwt.js';
 import { requireAuth, userId } from './middleware.js';
@@ -39,6 +39,12 @@ authRouter.post('/auth/logout', (_req, res) => {
 
 authRouter.get('/me', requireAuth, async (req, res) => {
   res.json(await auth.getMe(userId(req)));
+});
+
+authRouter.patch('/me/password', requireAuth, async (req, res) => {
+  const { currentPassword, newPassword } = changePasswordInput.parse(req.body);
+  await auth.changePassword(userId(req), currentPassword, newPassword);
+  res.sendStatus(204);
 });
 
 authRouter.delete('/me', requireAuth, async (req, res) => {

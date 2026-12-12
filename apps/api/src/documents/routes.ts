@@ -59,12 +59,7 @@ documentsRouter.delete('/conversations/:cid/documents/:id', async (req, res) => 
   res.sendStatus(204);
 });
 
-// --- Read a single document, or a page's text for the in-chat source panel ---
-
-documentsRouter.get('/documents/:id', async (req, res) => {
-  const id = idParam.parse(req.params.id);
-  res.json(await docs.getDocument(userId(req), id));
-});
+// --- Read a page's text for the in-chat source panel ---
 
 documentsRouter.get('/documents/:id/pages/:pageNo', async (req, res) => {
   const id = idParam.parse(req.params.id);

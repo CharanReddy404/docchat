@@ -586,18 +586,18 @@ All JSON; errors are `{ error: { code, message } }`. Auth via `session` cookie. 
 | `POST /auth/login` | `{ email, password }` | 200 `{ user }` + cookie; 401 `invalid_credentials` |
 | `POST /auth/logout` | — | 204 |
 | `GET /me` | — | `{ user, usage: { chatsToday, chatLimit, uploadsToday, uploadLimit }, provider: { name, privacyNote } }` |
+| `PATCH /me/password` | `{ currentPassword, newPassword (≥ 10 chars) }` | 204; 401 wrong current password; 400 `same_password` |
 | `DELETE /me` | `{ password }` | 204 |
 | `GET /conversations/:cid/documents` | — | `{ documents: DocumentDTO[] }` (this chat's documents) |
 | `POST /conversations/:cid/documents/resolve` | `{ filename }` | `{ match: { id, name, versionNo } \| null }` (same-name match within the chat) |
 | `POST /conversations/:cid/documents` | multipart `file` | 202 `{ documentId, versionId, versionNo }` |
 | `POST /conversations/:cid/documents/:id/versions` | multipart `file` | 202 same; 409 `identical_version` |
 | `DELETE /conversations/:cid/documents/:id` | — | 204 |
-| `GET /documents/:id` | — | `DocumentDTO` (single document, user-scoped) |
 | `GET /documents/:id/pages/:pageNo` | — | `{ pageNo, text }` (active version only) |
 | `GET /conversations` | — | `{ conversations: { id, title, updatedAt }[] }` |
 | `POST /conversations` | — | 201 `{ id }` |
 | `GET /conversations/:id` | — | `{ id, title, messages: MessageDTO[] }` |
-| `PATCH /conversations/:id` | `{ title }` | 200 |
+| `PATCH /conversations/:id` | `{ title }` | 204 |
 | `DELETE /conversations/:id` | — | 204 |
 | `POST /conversations/:id/messages` | `{ text (≤ 2000) }` | SSE (§7.5) — retrieval is scoped to this conversation's documents |
 | `GET /healthz` | — | `{ ok, db }` |

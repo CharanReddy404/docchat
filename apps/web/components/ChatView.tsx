@@ -50,6 +50,8 @@ export function ChatView({ conversationId }: { conversationId: string }) {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
 
@@ -192,6 +194,23 @@ export function ChatView({ conversationId }: { conversationId: string }) {
     router.push(`/chat/${c.id}`);
   }
 
+  function startRename(c: ConvoSummary) {
+    setEditingId(c.id);
+    setDraftTitle(c.title);
+  }
+
+  async function commitRename(id: string) {
+    const title = draftTitle.trim();
+    setEditingId(null);
+    const current = conversations.find((c) => c.id === id)?.title;
+    if (!title || title === current) return;
+    setConversations((cs) => cs.map((c) => (c.id === id ? { ...c, title } : c)));
+    await apiFetch(`/conversations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }).catch(() => void loadConversations());
+  }
+
   async function deleteChat(id: string) {
     if (!window.confirm('Delete this chat and its documents? This cannot be undone.')) return;
     await apiFetch(`/conversations/${id}`, { method: 'DELETE' }).catch(() => {});
@@ -232,21 +251,48 @@ export function ChatView({ conversationId }: { conversationId: string }) {
                   c.id === conversationId ? 'bg-indigo-50' : 'hover:bg-neutral-100'
                 }`}
               >
-                <button
-                  onClick={() => router.push(`/chat/${c.id}`)}
-                  className={`min-w-0 flex-1 truncate px-2.5 py-2 text-left text-sm ${
-                    c.id === conversationId ? 'font-medium text-indigo-900' : 'text-neutral-600'
-                  }`}
-                >
-                  {c.title}
-                </button>
-                <button
-                  onClick={() => void deleteChat(c.id)}
-                  title="Delete chat"
-                  className="mr-1 shrink-0 rounded px-1.5 py-1 text-neutral-400 opacity-0 transition hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
-                >
-                  ✕
-                </button>
+                {editingId === c.id ? (
+                  <input
+                    autoFocus
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    onBlur={() => void commitRename(c.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void commitRename(c.id);
+                      if (e.key === 'Escape') setEditingId(null);
+                    }}
+                    className="min-w-0 flex-1 rounded border border-indigo-300 bg-white px-2 py-1.5 text-sm outline-none"
+                  />
+                ) : (
+                  <button
+                    onClick={() => router.push(`/chat/${c.id}`)}
+                    onDoubleClick={() => startRename(c)}
+                    title="Double-click to rename"
+                    className={`min-w-0 flex-1 truncate px-2.5 py-2 text-left text-sm ${
+                      c.id === conversationId ? 'font-medium text-indigo-900' : 'text-neutral-600'
+                    }`}
+                  >
+                    {c.title}
+                  </button>
+                )}
+                {editingId !== c.id && (
+                  <>
+                    <button
+                      onClick={() => startRename(c)}
+                      title="Rename chat"
+                      className="shrink-0 rounded px-1.5 py-1 text-neutral-400 opacity-0 transition hover:text-indigo-600 focus:opacity-100 group-hover:opacity-100"
+                    >
+                      ✎
+                    </button>
+                    <button
+                      onClick={() => void deleteChat(c.id)}
+                      title="Delete chat"
+                      className="mr-1 shrink-0 rounded px-1.5 py-1 text-neutral-400 opacity-0 transition hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
+                    >
+                      ✕
+                    </button>
+                  </>
+                )}
               </div>
             ))}
           </div>
@@ -563,6 +609,9 @@ function Message({
   }
 
   const byLabel = new Map((message.sources ?? []).map((s) => [s.label, s]));
+  // The summary chips below list distinct documents/pages — several retrieved
+  // chunks can share a page (e.g. [S2] and [S4]), which would render identically.
+  const uniqueSources = dedupeByDocPage(message.sources ?? []);
   const tone =
     message.status === 'rejected'
       ? 'border-amber-200 bg-amber-50'
@@ -579,11 +628,11 @@ function Message({
           {renderWithCitations(message.content || '…', byLabel, onCite)}
         </div>
       </div>
-      {message.sources && message.sources.length > 0 && (
+      {uniqueSources.length > 0 && (
         <div className="flex max-w-[90%] flex-wrap gap-1.5">
-          {message.sources.map((s) => (
+          {uniqueSources.map((s) => (
             <button
-              key={s.label}
+              key={`${s.documentId}:${s.pageStart}`}
               onClick={() => onCite(s)}
               className="rounded-md border border-neutral-300 bg-white px-2 py-0.5 text-xs text-neutral-600 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
             >
@@ -594,6 +643,19 @@ function Message({
       )}
     </div>
   );
+}
+
+/** Collapse sources to one entry per document+page, keeping the first seen. */
+function dedupeByDocPage(sources: SourceRef[]): SourceRef[] {
+  const seen = new Set<string>();
+  const out: SourceRef[] = [];
+  for (const s of sources) {
+    const key = `${s.documentId}:${s.pageStart}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
 }
 
 /** Render answer text, turning [S#] markers into clickable chips. */
