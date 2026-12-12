@@ -6,6 +6,7 @@ import type { DocumentDTO, MessageDTO, SourceRef, ConversationDTO } from '@docch
 import { apiFetch, ApiError } from '../lib/api';
 import { streamChat } from '../lib/sse';
 import { Nav } from './Nav';
+import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 
 interface ConvoSummary {
   id: string;
@@ -52,6 +53,7 @@ export function ChatView({ conversationId }: { conversationId: string }) {
   const [dragOver, setDragOver] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  const [confirmOpts, setConfirmOpts] = useState<ConfirmOptions | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
 
@@ -174,17 +176,22 @@ export function ChatView({ conversationId }: { conversationId: string }) {
   );
 
   const removeDocument = useCallback(
-    async (doc: DocumentDTO) => {
-      if (!window.confirm(`Delete "${doc.name}"? Answers in this chat that cited it are removed too.`))
-        return;
-      await apiFetch(`/conversations/${conversationId}/documents/${doc.id}`, {
-        method: 'DELETE',
-      }).catch(() => {});
-      await loadDocuments();
-      // Reload the thread: redactions may have changed past answers.
-      apiFetch<ConversationDTO>(`/conversations/${conversationId}`)
-        .then((c) => setMessages(c.messages))
-        .catch(() => {});
+    (doc: DocumentDTO) => {
+      setConfirmOpts({
+        title: 'Delete document',
+        message: `Delete "${doc.name}"? Answers in this chat that cited it are removed too.`,
+        confirmLabel: 'Delete',
+        onConfirm: async () => {
+          await apiFetch(`/conversations/${conversationId}/documents/${doc.id}`, {
+            method: 'DELETE',
+          }).catch(() => {});
+          await loadDocuments();
+          // Reload the thread: redactions may have changed past answers.
+          apiFetch<ConversationDTO>(`/conversations/${conversationId}`)
+            .then((c) => setMessages(c.messages))
+            .catch(() => {});
+        },
+      });
     },
     [conversationId, loadDocuments],
   );
@@ -211,18 +218,24 @@ export function ChatView({ conversationId }: { conversationId: string }) {
     }).catch(() => void loadConversations());
   }
 
-  async function deleteChat(id: string) {
-    if (!window.confirm('Delete this chat and its documents? This cannot be undone.')) return;
-    await apiFetch(`/conversations/${id}`, { method: 'DELETE' }).catch(() => {});
-    const remaining = conversations.filter((c) => c.id !== id);
-    setConversations(remaining);
-    if (id === conversationId) {
-      if (remaining.length > 0) router.push(`/chat/${remaining[0]!.id}`);
-      else {
-        const c = await apiFetch<{ id: string }>('/conversations', { method: 'POST' });
-        router.push(`/chat/${c.id}`);
-      }
-    }
+  function deleteChat(id: string) {
+    setConfirmOpts({
+      title: 'Delete chat',
+      message: 'Delete this chat and its documents? This cannot be undone.',
+      confirmLabel: 'Delete',
+      onConfirm: async () => {
+        await apiFetch(`/conversations/${id}`, { method: 'DELETE' }).catch(() => {});
+        const remaining = conversations.filter((c) => c.id !== id);
+        setConversations(remaining);
+        if (id === conversationId) {
+          if (remaining.length > 0) router.push(`/chat/${remaining[0]!.id}`);
+          else {
+            const c = await apiFetch<{ id: string }>('/conversations', { method: 'POST' });
+            router.push(`/chat/${c.id}`);
+          }
+        }
+      },
+    });
   }
 
   const suggested =
@@ -420,6 +433,9 @@ export function ChatView({ conversationId }: { conversationId: string }) {
 
         {openSource && <SourcePanel source={openSource} onClose={() => setOpenSource(null)} />}
       </div>
+      {confirmOpts && (
+        <ConfirmDialog options={confirmOpts} onClose={() => setConfirmOpts(null)} />
+      )}
     </div>
   );
 }
